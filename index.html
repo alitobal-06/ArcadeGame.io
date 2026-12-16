@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0e1116">
+<title>RC Car Bridge</title>
+<style>
+:root{color-scheme:dark;--bg:#0e1116;--surface:#171b22;--raised:#242b36;--line:#3a4352;--ink:#e8ecf2;--muted:#a3adbb;--accent:#4da3ff;--boost:#ffa928;--stop:#d93a40;--on:#3dd68c;--wait:#ffc24b;--off:#7c8796}
+*{box-sizing:border-box;min-width:0;margin:0}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;
+  display:flex;flex-direction:column;gap:8px;padding:max(8px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+svg{display:block;fill:currentColor}
+
+header{display:flex;align-items:center;gap:8px;min-height:48px;flex:none}
+.pill{display:flex;align-items:center;gap:10px;height:48px;padding:0 16px;border:1px solid var(--line);border-radius:24px;background:var(--surface);text-align:left;flex:none}
+.pill i{width:10px;height:10px;border-radius:50%;background:var(--off)}
+.pill[data-state=connected] i{background:var(--on)}
+.pill[data-state=connecting] i{background:var(--wait);animation:blink 1s infinite alternate}
+.pill b{display:block;font-size:14px;line-height:17px;font-weight:600}
+.pill span{display:block;font-size:13px;line-height:16px;color:var(--muted)}
+#message{flex:1;text-align:center;color:var(--muted);font-size:14px;line-height:18px;max-height:36px;overflow:hidden}
+.icon{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;flex:none}
+@keyframes blink{to{opacity:.3}}
+
+main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:24px}
+.padbox{container-type:size;display:grid;place-items:center}
+#pad{position:relative;width:min(100cqw,100cqh,340px);aspect-ratio:1;touch-action:none}
+#pad::before,#pad::after{content:"";position:absolute;background:var(--raised);border-radius:22px}
+#pad::before{inset:0 33.33%}
+#pad::after{inset:33.33% 0}
+#pad .hub{position:absolute;inset:41.6%;border-radius:50%;background:var(--surface);z-index:1}
+.arm{position:absolute;width:33.34%;height:33.34%;border-radius:22px;display:grid;place-items:center;z-index:2;touch-action:none}
+.arm svg{width:42%}
+.arm.pressed{background:radial-gradient(var(--accent),rgba(77,163,255,.35));color:#fff}
+#forward{left:33.33%;top:0}
+#backward{left:33.33%;bottom:0}#backward svg{transform:rotate(180deg)}
+#left{left:0;top:33.33%}#left svg{transform:rotate(270deg)}
+#right{right:0;top:33.33%}#right svg{transform:rotate(90deg)}
+
+.panel{display:grid;grid-template-rows:48px minmax(0,1fr);gap:12px;min-height:0}
+.row{display:flex;gap:12px;align-items:center}
+#badge{flex:1;height:48px;border-radius:24px;border:1.5px solid var(--line);background:var(--surface);color:var(--muted);font-size:15px;font-weight:500;display:grid;place-items:center;white-space:nowrap}
+#badge.active{border-color:var(--boost);background:var(--boost);color:var(--bg);font-weight:900;animation:glow .35s infinite alternate}
+@keyframes glow{to{background:#c98217;box-shadow:0 0 22px rgba(255,169,40,.55)}}
+#test{height:48px;padding:0 18px;border:1px solid var(--line);border-radius:24px;color:var(--accent);font-size:14px;font-weight:500;white-space:nowrap}
+.act{display:flex;gap:20px;align-items:center;min-height:0}
+.steps{flex:1;height:100%;display:grid;grid-template-rows:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.step{position:relative;overflow:hidden;border:1.5px solid var(--line);border-radius:20px;background:var(--surface);display:flex;align-items:center;justify-content:center;gap:8px;font-size:15px;font-weight:600;white-space:nowrap;touch-action:none}
+.step svg{width:28px;position:relative;flex:none}.step span{position:relative}
+#stepBack svg{transform:rotate(180deg)}
+.step.pressed{background:var(--line)}
+.step .fill{position:absolute;inset:0;background:var(--accent);opacity:.45;transform:scaleX(0);transform-origin:left}
+.step.running{border-color:var(--accent)}
+#stop{width:124px;height:124px;flex:none;border-radius:50%;background:var(--stop);border:4px solid rgba(255,255,255,.3);color:#fff;font-size:28px;font-weight:900;touch-action:none}
+#stop.pressed{background:#ff6b70}
+
+@media (orientation:portrait){
+  header{flex-wrap:wrap;gap:4px}
+  .pill{padding:0 12px;gap:8px}
+  #message{order:9;flex:1 0 100%;min-height:18px}
+  .gap{flex:1}
+  main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr);gap:16px}
+  .panel{order:-1}
+}
+@media (orientation:landscape){.gap{display:none}}
+
+#shade{position:fixed;inset:0;background:rgba(0,0,0,.55);opacity:0;visibility:hidden;transition:opacity .2s,visibility .2s;z-index:5}
+#drawer{position:fixed;top:0;right:0;bottom:0;width:min(400px,100%);background:var(--surface);z-index:6;display:flex;flex-direction:column;gap:10px;padding:max(12px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) 20px;transform:translateX(100%);visibility:hidden;transition:transform .22s ease-out,visibility .22s}
+.open #shade{opacity:1;visibility:visible}
+.open #drawer{transform:none;visibility:visible}
+#drawer h2{font-size:20px;font-weight:600;flex:1}
+#drawer label{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:15px}
+#drawer output{color:var(--accent);font-weight:600}
+input[type=range]{width:100%;height:36px;accent-color:var(--accent);flex:none}
+input[type=text]{width:56px;height:44px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);font:600 18px monospace;text-align:center}
+#log{flex:1;min-height:80px;overflow:auto;background:var(--bg);border-radius:12px;padding:12px;list-style:none;font:13px/19px ui-monospace,Consolas,monospace;color:var(--muted);overflow-wrap:anywhere}
+#log:empty::before{content:"Nothing sent or received yet."}
+
+dialog{margin:auto;border:1px solid var(--line);border-radius:20px;background:var(--surface);color:var(--ink);padding:24px;width:min(420px,calc(100% - 32px))}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+dialog h2{font-size:20px;font-weight:600;margin-bottom:8px}
+dialog p{color:var(--muted);font-size:15px;margin-bottom:20px}
+dialog .row{justify-content:flex-end}
+dialog button{height:44px;padding:0 18px;border-radius:22px;font-weight:600;color:var(--accent)}
+dialog button.main{background:var(--accent);color:var(--bg)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <button class="pill" id="carPill" data-state="disconnected"><i></i><span style="color:inherit"><b>Car</b><span class="text">Connect</span></span></button>
+  <button class="pill" id="boostPill" data-state="disconnected"><i></i><span style="color:inherit"><b>Boost</b><span class="text">Connect</span></span></button>
+  <div class="gap"></div>
+  <div id="message" role="status"></div>
+  <button class="icon" id="full" aria-label="Full screen"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z"/></svg></button>
+  <button class="icon" id="gear" aria-label="Settings and log"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M3 6h10V4h4v2h4v2h-4v2h-4V8H3zM3 16h4v-2h4v2h10v2H11v2H7v-2H3z"/></svg></button>
+</header>
+
+<main>
+  <div class="padbox"><div id="pad">
+    <div class="hub"></div>
+    <button class="arm" id="forward" aria-label="Drive forward, hold" disabled><svg viewBox="0 0 24 24"><path d="M12 4l9 14H3z"/></svg></button>
+    <button class="arm" id="left" aria-label="Turn left, hold" disabled><svg viewBox="0 0 24 24"><path d="M12 4l9 14H3z"/></svg></button>
+    <button class="arm" id="right" aria-label="Turn right, hold" disabled><svg viewBox="0 0 24 24"><path d="M12 4l9 14H3z"/></svg></button>
+    <button class="arm" id="backward" aria-label="Reverse, hold" disabled><svg viewBox="0 0 24 24"><path d="M12 4l9 14H3z"/></svg></button>
+  </div></div>
+  <div class="panel">
+    <div class="row"><div id="badge" role="status">Boost ready</div><button id="test" disabled>Test Boost</button></div>
+    <div class="act">
+      <div class="steps">
+        <button class="step" id="stepForward" disabled><i class="fill"></i><svg viewBox="0 0 24 24"><path d="M4 3h16v3H4zM12 8l8 12H4z"/></svg><span>Step Forward</span></button>
+        <button class="step" id="stepBack" disabled><i class="fill"></i><svg viewBox="0 0 24 24"><path d="M4 3h16v3H4zM12 8l8 12H4z"/></svg><span>Step Back</span></button>
+      </div>
+      <button id="stop" aria-label="Stop the car">STOP</button>
+    </div>
+  </div>
+</main>
+
+<div id="shade"></div>
+<aside id="drawer" aria-label="Settings and log" inert>
+  <div class="row"><h2>Settings</h2><button class="icon" id="closeDrawer" aria-label="Close settings"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M6.4 5L12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg></button></div>
+  <label for="stepMs">Step length <output id="stepOut"></output></label>
+  <input type="range" id="stepMs" min="50" max="600" step="10">
+  <label for="boostByte">Letter the boost module sends <input type="text" id="boostByte" maxlength="1" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <div style="font-size:15px">Live log, newest first</div>
+  <ul id="log"></ul>
+</aside>
+
+<dialog id="dialog"><h2></h2><p></p><div class="row"><button data-value="close">Close</button><button class="main" data-value="ok"></button></div></dialog>
+
+<script>
+"use strict";
+{
+/* ======================== Commands ========================
+   One byte each. They must match the car program (Car_for_app.c). */
+const CMD = { forward: "F", backward: "D", left: "L", right: "R", stop: "S", boost: "B" };
+const CONFIG = {
+  baudRate: 9600,
+  defaultStepMs: 200, minStepMs: 50, maxStepMs: 600,
+  /* Optional speed byte sent just before "D" when the car is standing still (a = 0).
+     Leave it null: the supplied car program reverses from standstill by itself. */
+  minReverseSpeedCommand: null,
+  /* A held direction is repeated, and the car stops if the repeats end. */
+  holdRepeatMs: 250,
+  boostBadgeMs: 3000,
+};
+
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(done => setTimeout(done, ms));
+const show = text => "'" + text.replace(/[^ -~]/g, c => "0x" + c.charCodeAt(0).toString(16).padStart(2, "0")) + "'";
+
+/* ======================== Log and messages ======================== */
+function log(text) {
+  const line = document.createElement("li");
+  line.textContent = new Date().toTimeString().slice(0, 8) + " " + text;
+  $("log").prepend(line);
+  while ($("log").children.length > 20) $("log").lastChild.remove();
+}
+let notice = "", noticeTimer;
+function tell(text) {
+  clearTimeout(noticeTimer);
+  notice = text;
+  if (text) noticeTimer = setTimeout(() => { notice = ""; render(); }, 9000);
+  render();
+}
+
+/* ======================== Bluetooth links ========================
+   Two independent objects, one per HC-05. A failure in one never touches the other. */
+class Link {
+  constructor(name, onText) {
+    this.name = name;
+    this.onText = onText;
+    this.state = "disconnected";
+    this.session = null;
+  }
+  get connected() { return this.state === "connected"; }
+  /** True while an earlier write is still waiting. */
+  get busy() { return !!this.session?.waiting; }
+
+  async connect(port) {
+    const session = this.session = { port, closed: false, waiting: 0, queue: Promise.resolve() };
+    this.setState("connecting");
+    try {
+      try {
+        await port.open({ baudRate: CONFIG.baudRate });
+      } catch (error) {
+        if (session.closed) return;
+        await sleep(400);                       // an HC-05 often refuses the first attempt
+        if (session.closed) return;
+        await port.open({ baudRate: CONFIG.baudRate });
+      }
+      if (session.closed) { await port.close().catch(() => {}); return; }
+      session.writer = port.writable.getWriter();
+      session.reader = port.readable.getReader();
+      this.setState("connected");
+      log(this.name + " connected");
+      const decoder = new TextDecoder("latin1");
+      for (;;) {
+        const { value, done } = await session.reader.read();
+        if (done) break;
+        if (!session.closed) this.onText(decoder.decode(value));
+      }
+      this.end(session, "the connection closed");
+    } catch (error) {
+      this.end(session, session.reader ? "the signal was lost" : "could not connect. Is the module on, paired and not in use elsewhere?");
+    }
+  }
+
+  /** Writes in call order, one block at a time, so commands can never mix or overtake each other. */
+  send(text, note) {
+    const session = this.session;
+    if (!this.connected) return Promise.resolve(false);
+    session.waiting++;
+    return session.queue = session.queue.then(async () => {
+      try {
+        if (session.closed) return false;
+        await session.writer.write(new TextEncoder().encode(text));
+        if (note) log(typeof note === "function" ? note(text) : `TX ${this.name}: ${show(text)} (${note})`);
+        return true;
+      } catch {
+        this.end(session, "the signal was lost");
+        return false;
+      } finally {
+        session.waiting--;
+      }
+    });
+  }
+
+  /** reason is null when the user asked for it. */
+  end(session, reason) {
+    if (session.closed) return;
+    session.closed = true;
+    if (this.session === session) {
+      this.session = null;
+      this.setState("disconnected");
+      log(this.name + (reason ? ": " + reason : " disconnected"));
+      if (reason) tell(`${this.name}: ${reason}`);
+    }
+    session.cleanup = (async () => {
+      // A dead link can leave a write hanging, so this never waits longer than half a second
+      await Promise.race([sleep(500), Promise.allSettled([session.reader?.cancel(), session.writer?.abort()])]);
+      try { session.reader?.releaseLock(); } catch {}
+      try { session.writer?.releaseLock(); } catch {}
+      await session.port.close().catch(() => {});
+    })();
+  }
+
+  async disconnect() {
+    const session = this.session;
+    if (!session) return;
+    if (this === car && this.connected) {
+      drive.reset();
+      await Promise.race([this.send(CMD.stop, "Stop").then(() => sleep(60)), sleep(300)]);
+    }
+    this.end(session, null);
+  }
+
+  setState(state) {
+    this.state = state;
+    if (this === car && state !== "connected") drive.reset();
+    keepAwake();
+    render();
+  }
+}
+
+/* Replies from the car, for the log */
+let carLine = "";
+const car = new Link("Car", text => {
+  for (const char of text) {
+    if (char === "\n" || carLine.length > 80) {
+      if (carLine.trim()) log("RX Car: " + carLine.trim());
+      carLine = "";
+    }
+    if (char >= " " && char <= "~") carLine += char;
+  }
+});
+
+/* Only the boost letter is forwarded, so noise on this link can never steer the car */
+const boost = new Link("Boost", text => {
+  for (const char of text) {
+    if (char === "\r" || char === "\n") continue;
+    if (char !== settings.boostByte) log(`RX Boost: ${show(char)} ignored`);
+    else if (!car.connected) log(`RX Boost: ${show(char)} -> car not connected`);
+    else car.send(CMD.boost, sent => `RX Boost: ${show(char)} -> TX Car: ${show(sent)}`).then(ok => ok && lightBadge());
+  }
+});
+
+/* ======================== Driving ========================
+   Only one movement exists at a time. Starting anything new cancels the old timers, so a step
+   can never send a late stop into the next movement. */
+const drive = {
+  a: 0,                 // speed: 0 means the car is standing still
+  held: null,
+  turn: 0,              // changes whenever the movement changes
+  timer: 0,
+
+  start(motion, note) {
+    clearInterval(this.timer);
+    clearTimeout(this.timer);
+    const turn = ++this.turn;
+    // Reverse is never blocked at a = 0
+    const bytes = motion === "backward" && this.a === 0 && CONFIG.minReverseSpeedCommand
+      ? CONFIG.minReverseSpeedCommand + CMD.backward : CMD[motion];
+    this.a = Math.max(this.a, 1);
+    return car.send(bytes, note).then(ok => {
+      const current = turn === this.turn;
+      if (!ok && current) this.reset();
+      return ok && current;                     // false if something else has taken over
+    });
+  },
+  press(motion) {
+    if (!car.connected) return;
+    showStep(null);
+    this.start(motion, { forward: "Forward", backward: "Backward", left: "Left", right: "Right" }[motion]);
+    this.held = motion;
+    this.timer = setInterval(() => { if (!car.busy) car.send(CMD[motion]); }, CONFIG.holdRepeatMs);
+  },
+  release(motion) {
+    if (this.held === motion) this.stop();
+  },
+  step(motion) {
+    if (!car.connected) return;
+    const ms = settings.stepMs;
+    this.held = null;
+    showStep(motion, ms);
+    this.start(motion, "Step " + motion).then(started => {
+      if (!started) return;
+      this.timer = setTimeout(() => {           // timed from when the command really went out
+        this.reset();
+        car.send(CMD.stop, "Step finished");
+      }, ms);
+    });
+  },
+  /** Always sends a stop, even if the page thinks the car is standing still. */
+  stop() {
+    this.reset();
+    car.send(CMD.stop, "Stop");
+  },
+  reset() {
+    clearInterval(this.timer);
+    clearTimeout(this.timer);
+    this.turn++;
+    this.a = 0;
+    this.held = null;
+    showStep(null);
+  },
+};
+
+/* ======================== Settings ======================== */
+const settings = { stepMs: CONFIG.defaultStepMs, boostByte: CMD.boost };
+try { Object.assign(settings, JSON.parse(localStorage.getItem("rc-car-bridge") || "{}")); } catch {}
+settings.stepMs = Math.min(CONFIG.maxStepMs, Math.max(CONFIG.minStepMs, +settings.stepMs || CONFIG.defaultStepMs));
+settings.boostByte = String(settings.boostByte || CMD.boost)[0];
+function save() {
+  $("stepOut").textContent = settings.stepMs + " ms";
+  try { localStorage.setItem("rc-car-bridge", JSON.stringify(settings)); } catch {}
+}
+$("stepMs").value = settings.stepMs;
+$("boostByte").value = settings.boostByte;
+$("stepMs").oninput = event => { settings.stepMs = +event.target.value; save(); };
+$("boostByte").oninput = event => { if (event.target.value.trim()) { settings.boostByte = event.target.value; save(); } };
+$("boostByte").onblur = event => { event.target.value = settings.boostByte; };
+save();
+
+/* ======================== Screen ======================== */
+const supported = "serial" in navigator;
+function render() {
+  for (const [link, pill] of [[car, $("carPill")], [boost, $("boostPill")]]) {
+    pill.dataset.state = link.state;
+    pill.querySelector(".text").textContent =
+      { connected: "Connected", connecting: "Connecting", disconnected: "Connect" }[link.state];
+  }
+  for (const id of ["forward", "backward", "left", "right", "stepForward", "stepBack", "test"]) $(id).disabled = !car.connected;
+  $("message").textContent = notice || (car.connected ? "" : "Connect the car to start driving");
+}
+
+function showStep(motion, ms) {
+  for (const [id, name] of [["stepForward", "forward"], ["stepBack", "backward"]]) {
+    const running = motion === name, fill = $(id).querySelector(".fill");
+    $(id).classList.toggle("running", running);
+    fill.getAnimations().forEach(animation => animation.cancel());
+    if (running) fill.animate([{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }], ms);
+  }
+}
+
+let badgeTimer;
+function lightBadge() {
+  clearTimeout(badgeTimer);
+  $("badge").classList.add("active");
+  $("badge").textContent = "BOOST ACTIVE";
+  badgeTimer = setTimeout(() => {
+    $("badge").classList.remove("active");
+    $("badge").textContent = "Boost ready";
+  }, CONFIG.boostBadgeMs);
+}
+
+function ask(title, text, action) {
+  const dialog = $("dialog"), ok = dialog.querySelector("[data-value=ok]");
+  dialog.querySelector("h2").textContent = title;
+  dialog.querySelector("p").textContent = text;
+  ok.hidden = !action;
+  ok.textContent = action || "";
+  dialog.showModal();
+  return new Promise(done => {
+    dialog.onclick = event => { if (event.target.dataset.value) dialog.close(event.target.dataset.value); };
+    dialog.onclose = () => { done(dialog.returnValue === "ok"); dialog.returnValue = ""; };
+  });
+}
+
+/* ======================== Buttons ======================== */
+const buzz = ms => { try { navigator.vibrate?.(ms); } catch {} };
+
+/** Calls onDown at first touch, and onUp when the finger lifts, slides off or the touch is interrupted. */
+function touchButton(id, onDown, onUp = () => {}) {
+  const button = $(id);
+  let pointer = null;
+  const up = event => {
+    if (event.pointerId !== pointer) return;
+    pointer = null;
+    button.classList.remove("pressed");
+    buzz(8);
+    onUp();
+  };
+  button.addEventListener("pointerdown", event => {
+    if (button.disabled || pointer !== null || event.button > 0) return;
+    pointer = event.pointerId;
+    button.setPointerCapture(pointer);
+    button.classList.add("pressed");
+    buzz(18);
+    onDown();
+  });
+  button.addEventListener("pointermove", event => {
+    const box = button.getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) up(event);
+  });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) button.addEventListener(type, up);
+}
+for (const motion of ["forward", "backward", "left", "right"]) {
+  touchButton(motion, () => drive.press(motion), () => drive.release(motion));
+}
+touchButton("stepForward", () => drive.step("forward"));
+touchButton("stepBack", () => drive.step("backward"));
+touchButton("stop", () => drive.stop());
+/* Keyboard and screen reader presses arrive as a click without a pointer */
+const pressed = (id, action) => $(id).addEventListener("click", event => { if (event.detail === 0) action(); });
+pressed("stepForward", () => drive.step("forward"));
+pressed("stepBack", () => drive.step("backward"));
+pressed("stop", () => drive.stop());
+$("test").onclick = () => car.send(CMD.boost, "Test boost").then(ok => ok && lightBadge());
+
+/* Laptop keys: arrows to drive, space to stop */
+const keys = { ArrowUp: "forward", ArrowDown: "backward", ArrowLeft: "left", ArrowRight: "right" };
+const typing = () => document.body.classList.contains("open") || $("dialog").open;
+addEventListener("keydown", event => {
+  if (event.key === " " && event.target.type !== "text") {
+    event.preventDefault();
+    if (!event.repeat) drive.stop();
+  } else if (keys[event.key] && !typing()) {
+    event.preventDefault();
+    if (!event.repeat) { $(keys[event.key]).classList.toggle("pressed", car.connected); drive.press(keys[event.key]); }
+  } else if (event.key === "Escape") openDrawer(false);
+});
+addEventListener("keyup", event => {
+  if (event.key === " " && event.target.type !== "text") event.preventDefault();
+  if (keys[event.key]) { $(keys[event.key]).classList.remove("pressed"); drive.release(keys[event.key]); }
+});
+
+/* Never leave the car driving when the page loses focus or is hidden */
+function letGo() {
+  document.querySelectorAll(".arm.pressed").forEach(arm => arm.classList.remove("pressed"));
+  if (drive.a > 0) drive.stop();
+}
+addEventListener("blur", letGo);
+addEventListener("pagehide", letGo);
+document.addEventListener("visibilitychange", () => { if (document.hidden) letGo(); else keepAwake(); });
+addEventListener("contextmenu", event => event.preventDefault());
+
+/* ======================== Connecting ======================== */
+async function onPill(link, other) {
+  if (!supported) {
+    ask("This browser can't reach the car", !isSecureContext
+      ? "Open the page through an https:// address. Browsers block Bluetooth on other pages."
+      : "Use Chrome on an Android phone (version 138 or newer), or Chrome or Edge on a computer. iPhones and Firefox can't connect to HC-05 modules.");
+    return;
+  }
+  if (link.state !== "disconnected") {
+    const connected = link.connected;
+    if (await ask(link.name + (connected ? " is connected" : " is connecting"),
+      connected && link === car ? "The car stops before it disconnects." : "You can connect again at any time.",
+      connected ? "Disconnect" : "Cancel")) link.disconnect();
+    return;
+  }
+  let port;
+  try {
+    port = await navigator.serial.requestPort();
+  } catch (error) {
+    if (error.name !== "NotFoundError") tell("The browser did not allow a connection: " + error.message);
+    return;                                     // NotFoundError: the user closed the list
+  }
+  if (port === other.session?.port) {
+    tell(`That module is already used as the ${other.name.toLowerCase()}. Choose the other one.`);
+    return;
+  }
+  if (link.state !== "disconnected") return;
+  tell("");
+  link.connect(port);
+}
+$("carPill").onclick = () => onPill(car, boost);
+$("boostPill").onclick = () => onPill(boost, car);
+
+/* Keep the screen on while the car is connected */
+let wakeLock = null;
+async function keepAwake() {
+  try {
+    if (car.connected && !document.hidden) wakeLock = wakeLock && !wakeLock.released ? wakeLock : await navigator.wakeLock?.request("screen");
+    else { const old = wakeLock; wakeLock = null; await old?.release(); }
+  } catch {}
+}
+
+/* ======================== Drawer and full screen ======================== */
+function openDrawer(open) {
+  document.body.classList.toggle("open", open);
+  $("drawer").inert = !open;
+}
+$("gear").onclick = () => openDrawer(true);
+$("closeDrawer").onclick = $("shade").onclick = () => openDrawer(false);
+$("full").hidden = !document.documentElement.requestFullscreen;
+$("full").onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else { await document.documentElement.requestFullscreen(); await screen.orientation?.lock?.("landscape"); }
+  } catch {}
+};
+
+render();
+if (!supported) tell("This browser can't reach the car. Tap Car for help.");
+}
+</script>
+</body>
+</html>
