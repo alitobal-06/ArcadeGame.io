@@ -85,7 +85,7 @@ body:not([data-state=connected]) main{opacity:.4}
 /* One byte per command. They must match the car program (Car_for_website.c). */
 const CMD = { forward: "F", backward: "D", left: "L", right: "R", stop: "S", faster: "+", slower: "-", ask: "?" };
 const HOLD_REPEAT_MS = 250;    // a held arrow is repeated; the car stops if the repeats end
-const BOOST_LETTERS = /[AB]/i;  // what the external boost module may send
+const BOOST_LETTERS = /[AB]/i;  // what the external boost module may send, one per boost
 const SERIAL_PORT_PROFILE = "00001101-0000-1000-8000-00805f9b34fb";   // what an HC-05 offers
 
 const $ = id => document.getElementById(id);
@@ -327,17 +327,16 @@ async function openBooster(port, car) {
 
 async function readBooster(me) {
   const decoder = new TextDecoder("latin1");
-  let last = -Infinity;
   try {
     for (;;) {
       const { value, done } = await me.reader.read();
       if (done) break;
       const text = decoder.decode(value);
       console.log("Booster:", text);
-      // One message may arrive in pieces, so letters close together count as one boost
-      if (BOOST_LETTERS.test(text)) {
-        if (performance.now() - last > 300 && !me.closed) send(CMD.faster);
-        last = performance.now();
+      // Every boost letter is one boost: the skee-ball sends one 'A' per ball,
+      // and two balls can score a few milliseconds apart
+      for (const char of text) {
+        if (BOOST_LETTERS.test(char) && !me.closed) send(CMD.faster);
       }
     }
   } catch {}
