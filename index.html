@@ -85,6 +85,7 @@ body:not([data-state=connected]) main{opacity:.4}
 /* One byte per command. They must match the car program (Car_for_website.c). */
 const CMD = { forward: "F", backward: "D", left: "L", right: "R", stop: "S", faster: "+", slower: "-", ask: "?" };
 const HOLD_REPEAT_MS = 250;    // a held arrow is repeated; the car stops if the repeats end
+const BOOST_LETTERS = /[AB]/i;  // what the external boost module may send
 const SERIAL_PORT_PROFILE = "00001101-0000-1000-8000-00805f9b34fb";   // what an HC-05 offers
 
 const $ = id => document.getElementById(id);
@@ -107,16 +108,18 @@ function setState(state) {
 }
 
 /** Opens Chrome's list. everyPort also shows wired and COM ports. */
+const pickPort = everyPort => navigator.serial.requestPort(everyPort ? {} : {
+  // Asking for Bluetooth makes Chrome check its permission and that Bluetooth is on
+  allowedBluetoothServiceClassIds: [SERIAL_PORT_PROFILE],
+  filters: [{ bluetoothServiceClassId: SERIAL_PORT_PROFILE }],
+});
+
 async function choose(everyPort) {
   const blocked = whyBlocked();
   if (blocked) return status(blocked, true);
   let port;
   try {
-    port = await navigator.serial.requestPort(everyPort ? {} : {
-      // Asking for Bluetooth makes Chrome check its permission and that Bluetooth is on
-      allowedBluetoothServiceClassIds: [SERIAL_PORT_PROFILE],
-      filters: [{ bluetoothServiceClassId: SERIAL_PORT_PROFILE }],
-    });
+    port = await pickPort(everyPort);
   } catch (error) {
     if (error.name === "NotFoundError") {
       status("No module chosen. If the HC-05 was not in the list, pair it in this device's Bluetooth settings first.", true);
@@ -126,6 +129,7 @@ async function choose(everyPort) {
     }
     return;
   }
+  if (port === booster?.port) await closeBooster();   // it was picked as the car this time
   connect(port);
 }
 
@@ -192,9 +196,11 @@ function onLine(me, text) {
   console.log("Car:", text);
   const speed = /^Speed (\d+)% ?(min|max)?/.exec(text);
   if (speed) {
+    const first = !me.answered;
     me.answered = true;
-    status("Connected to the car.");
+    carStatus();
     showSpeed(speed[1], speed[2]);
+    if (first) findBooster();
   } else if (/Unknown command/.test(text)) {
     me.answered = true;
     status("Connected, but the car has an older program. Load Car_for_website.c onto it.", true);
@@ -228,6 +234,7 @@ function end(me, problem = "") {
   me.closed = true;
   if (link === me) {
     link = null;
+    closeBooster();
     setState("off");
     status(problem || "Not connected.", !!problem);
   }
@@ -249,6 +256,105 @@ $("connect").onclick = async () => {
   end(me);
 };
 $("all").onclick = () => choose(true);
+
+/* ======================== External boost ========================
+   A second HC-05 that sends a letter when the car should speed up. It runs in the background and
+   is kept apart from the car link: if it is missing or fails, driving goes on as normal. Chrome
+   only allows a module the user has picked once, by tapping the status text. After that it is
+   found automatically. */
+let booster = null;            // { port, ready, closed, reader }
+let boosterPick = null;        // picked since the page was opened
+let boosterEveryPort = false;
+
+function carStatus() {
+  if (!link?.answered) return;
+  status(booster?.ready ? "Connected to the car and the booster."
+    : boosterPick || booster ? "Connected to the car. Looking for the booster."
+    : "Connected to the car. Tap here to add the booster.");
+}
+
+$("status").onclick = async () => {
+  if (!link?.answered || booster?.ready) return;
+  let port;
+  try {
+    port = await pickPort(boosterEveryPort);
+  } catch {
+    boosterEveryPort = !/Android/.test(navigator.userAgent);   // not in the list: show every port next time
+    return;
+  }
+  if (port === link?.port) return status("That is the car's own module. Tap here and choose the other one.", true);
+  boosterPick = port;
+  carStatus();
+  await closeBooster();
+  findBooster();
+};
+
+/** Tries the modules Chrome already allows. Waits while driving, so it never disturbs the car link. */
+async function findBooster() {
+  const car = link;
+  if (!car?.answered || booster || motion) return;
+  let ports = boosterPick ? [boosterPick] : [];
+  if (!boosterPick) {
+    try { ports = (await navigator.serial.getPorts()).filter(port => port.getInfo().bluetoothServiceClassId); } catch {}
+  }
+  for (const port of ports) {
+    if (link !== car || booster || motion) return;
+    if (port !== car.port && await openBooster(port, car)) return;
+  }
+}
+setInterval(findBooster, 10000);
+
+async function openBooster(port, car) {
+  const me = booster = { port, ready: false, closed: false };
+  try {
+    await port.open({ baudRate: 9600 });
+  } catch {
+    if (booster === me) booster = null;
+    carStatus();
+    return false;
+  }
+  if (me.closed || link !== car) {
+    if (booster === me) booster = null;
+    port.close().catch(() => {});
+    return false;
+  }
+  me.reader = port.readable.getReader();
+  me.ready = true;
+  carStatus();
+  readBooster(me);
+  return true;
+}
+
+async function readBooster(me) {
+  const decoder = new TextDecoder("latin1");
+  let last = -Infinity;
+  try {
+    for (;;) {
+      const { value, done } = await me.reader.read();
+      if (done) break;
+      const text = decoder.decode(value);
+      console.log("Booster:", text);
+      // One message may arrive in pieces, so letters close together count as one boost
+      if (BOOST_LETTERS.test(text)) {
+        if (performance.now() - last > 300 && !me.closed) send(CMD.faster);
+        last = performance.now();
+      }
+    }
+  } catch {}
+  if (!me.closed) closeBooster();
+}
+
+async function closeBooster() {
+  const me = booster;
+  if (!me) return;
+  me.closed = true;
+  if (!me.ready) return;       // still opening: openBooster closes it
+  booster = null;
+  carStatus();
+  await Promise.race([sleep(500), Promise.resolve(me.reader.cancel()).catch(() => {})]);
+  try { me.reader.releaseLock(); } catch {}
+  await me.port.close().catch(() => {});
+}
 
 /* ======================== Driving ========================
    The car moves as long as an arrow is held. With two fingers the newest one counts, and letting
