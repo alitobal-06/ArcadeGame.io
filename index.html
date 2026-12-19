@@ -60,14 +60,15 @@ body:not([data-state=connected]) main{opacity:.4}
 #value small{font-size:15px;font-weight:500;color:var(--muted);margin-left:6px}
 
 /* Skee-ball window */
-.arena{flex:1;min-height:0;position:relative;overflow:hidden;border-radius:28px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2vmin;padding:16px;
+.arena{flex:1;min-height:0;position:relative;overflow:hidden;border-radius:28px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.2vmin;padding:12px 16px;
   background:radial-gradient(ellipse at 50% 35%,#1f2a44 0,#121827 55%,var(--bg) 100%)}
+.arena>*{flex:none}
 .arena::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(circle at 50% 45%,var(--hit,#ffa928),transparent 65%)}
 .arena.flash::after{animation:flash .7s ease-out}
 @keyframes flash{from{opacity:.55}to{opacity:0}}
 .label{font-size:15px;font-weight:700;letter-spacing:.02em;color:var(--muted)}
 #skState{font-size:clamp(17px,3.2vmin,26px);font-weight:700;min-height:1.3em;text-align:center}
-#skScore{font-size:clamp(90px,30vmin,260px);line-height:.95;font-weight:900;font-variant-numeric:tabular-nums;
+#skScore{font-size:clamp(60px,min(30vmin,100vh - 300px),260px);line-height:.95;font-weight:900;font-variant-numeric:tabular-nums;
   background:linear-gradient(180deg,#fff 15%,#ffd36b 55%,#ff8a3d);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 6px 24px rgba(255,170,60,.35))}
 #skScore.bump{animation:bump .45s cubic-bezier(.2,1.6,.4,1)}
 @keyframes bump{30%{transform:scale(1.18)}}
@@ -76,6 +77,10 @@ body:not([data-state=connected]) main{opacity:.4}
 #skBar.warn i{background:#ff5c64;animation:warn .5s infinite alternate}
 @keyframes warn{to{opacity:.4}}
 #skBest{font-size:16px;font-weight:600;color:var(--muted);min-height:1.4em}
+#skCar{font-size:16px;font-weight:700;color:var(--muted);min-height:1.4em}
+#skCar b{color:var(--ink)}
+#skCar.up b{color:#3dd68c;animation:bump .5s cubic-bezier(.2,1.6,.4,1);display:inline-block}
+#again{height:48px;padding:0 28px;border-radius:24px;background:var(--accent);color:var(--bg);font-weight:700;touch-action:manipulation}
 #skBest.new{color:#ffd36b}
 .pop{position:absolute;z-index:2;left:50%;top:24%;font-size:clamp(38px,10vmin,90px);font-weight:900;color:var(--hit);pointer-events:none;text-shadow:0 0 24px var(--hit);transform:translate(-50%,-50%)}
 .spark{position:absolute;left:50%;top:45%;width:12px;height:12px;border-radius:50%;background:var(--hit);pointer-events:none}
@@ -102,7 +107,7 @@ body:not([data-state=connected]) main{opacity:.4}
 <body data-state="off" data-board="off">
 <nav role="tablist" aria-label="Windows">
   <button role="tab" id="tab-car" data-win="car" aria-selected="true">Car</button>
-  <button role="tab" id="tab-skee" data-win="skee" aria-selected="false">Skee-ball<i></i></button>
+  <button role="tab" id="tab-skee" data-win="skee" aria-selected="false">Skee-ball</button>
   <button role="tab" id="tab-hockey" data-win="hockey" aria-selected="false">Air hockey<i></i></button>
 </nav>
 <section class="win" id="car" role="tabpanel" aria-labelledby="tab-car">
@@ -137,6 +142,8 @@ body:not([data-state=connected]) main{opacity:.4}
     <div id="skState">Waiting for the game board</div>
     <div id="skBar" hidden><i></i></div>
     <div id="skBest"></div>
+    <button id="again" hidden>Play again</button>
+    <div id="skCar">Car not connected</div>
   </div>
 </section>
 
@@ -510,26 +517,93 @@ function onBoardLine(text) {
   lastScoreAt = performance.now();
 }
 
-/* ======================== Skee-ball window ======================== */
+/* ======================== Skee-ball window ========================
+   The window runs its own game: every time it is opened, the score goes back
+   to 0 and a new 60 s timer starts as soon as the board's START is on. Balls
+   always boost the car, also from other windows and after time is up, and a
+   new game never takes a boost back. */
+const SKEE_GAME_S = 60;
 const HOLE_COLOURS = { 10: "#4da3ff", 20: "#3dd68c", 50: "#ffa928", 100: "#ff5cc8" };
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 let skShown = 0, skFrame = 0;
+let skBoard = "";              // the board's skee-ball state: I (START off) or P (on)
+let game = null;               // { score, start, over } while the window is open
+let skBest = 0;
+try { skBest = +localStorage.getItem("rc-skee-best") || 0; } catch {}
 
-function showSkee(state, score, points, left, total, best) {
-  if (points > 0) celebrate(points);
-  countTo(score);
-  const over = state === "O";
-  $("skState").textContent = state === "I" ? "Turn START on to play"
-    : state === "C" ? "Get ready... 3, 2, 1, GO!"
-    : state === "P" ? left + (left === 1 ? " second" : " seconds") + " left"
-    : "Game over! Final score";
+function newGame() {
+  game = { score: 0, start: 0, over: false };
+  skShown = 0;
+  cancelAnimationFrame(skFrame);
+  $("skScore").textContent = "0";
+  if (skBoard === "P") game.start = performance.now();
+  renderSkee();
+}
+
+/** Board line: state, the board's count (not used), points of the ball just scored. */
+function showSkee(state, boardScore, points) {
+  skBoard = state;
+  if (!game) return;
+  if (state !== "P" && game.start && !game.over) newGame();      // START switched off mid-game
+  if (state === "P" && !game.start && !game.over) game.start = performance.now();
+  if (points > 0 && game.start && !game.over) {
+    game.score += points;
+    celebrate(points);
+    countTo(game.score);
+  }
+  renderSkee();
+}
+
+function renderSkee() {
+  if (!game) return;
+  let text, left = 0;
+  if (game.over) text = "Time's up! Final score";
+  else if (game.start) {
+    left = Math.max(0, Math.ceil(SKEE_GAME_S - (performance.now() - game.start) / 1000));
+    text = left + (left === 1 ? " second" : " seconds") + " left";
+  }
+  else text = booster?.ready ? "Turn START on to play" : "Connect the game board to play";
+  $("skState").textContent = text;
   const bar = $("skBar");
-  bar.hidden = !(state === "P" || state === "C");
-  bar.firstChild.style.width = (state === "C" ? 100 : total ? left / total * 100 : 0) + "%";
-  bar.classList.toggle("warn", state === "P" && left <= 10);
-  const record = over && score > 0 && score >= best;
-  $("skBest").textContent = record ? "New best score!" : best ? "Best " + best : "";
+  bar.hidden = !game.start || game.over;
+  bar.firstChild.style.width = left / SKEE_GAME_S * 100 + "%";
+  bar.classList.toggle("warn", left <= 10);
+  const record = game.over && game.record;
+  $("skBest").textContent = record ? "New best score!" : skBest ? "Best " + skBest : "";
   $("skBest").classList.toggle("new", record);
+  $("again").hidden = !game.over;
+}
+
+setInterval(() => {
+  if (game?.start && !game.over && performance.now() - game.start >= SKEE_GAME_S * 1000) {
+    game.over = true;
+    if (game.score > skBest) {
+      skBest = game.score;
+      game.record = true;
+      try { localStorage.setItem("rc-skee-best", String(skBest)); } catch {}
+    }
+  }
+  renderSkee();
+}, 250);
+
+$("again").onclick = newGame;
+
+/** The car's speed, shown in the Skee-ball window so you can see each boost. */
+let carPercent = null;
+function showCarSpeed(percent) {
+  const el = $("skCar");
+  if (!percent) {
+    el.textContent = "Car not connected";
+  } else {
+    el.textContent = "Car speed ";
+    const value = document.createElement("b");
+    value.textContent = percent + "%";
+    el.append(value);
+    if (carPercent && +percent > +carPercent && !calm.matches) {
+      el.classList.remove("up"); void el.offsetWidth; el.classList.add("up");
+    }
+  }
+  carPercent = percent;
 }
 
 function countTo(score) {
@@ -553,10 +627,6 @@ function celebrate(points) {
   const colour = HOLE_COLOURS[points] || "#4da3ff";
   const arena = $("skArena");
   arena.style.setProperty("--hit", colour);
-  if (current !== "skee") {                  // a dot on the tab while you look elsewhere
-    $("tab-skee").style.setProperty("--hit", colour);
-    $("tab-skee").classList.add("news");
-  }
   if (calm.matches) return;
   arena.classList.remove("flash"); void arena.offsetWidth; arena.classList.add("flash");
   $("skScore").classList.remove("bump"); void arena.offsetWidth; $("skScore").classList.add("bump");
@@ -603,6 +673,8 @@ function showWindow(name) {
     if (on) tab.classList.remove("news");
   }
   if (name !== "car") letGo();               // never keep driving out of sight
+  if (name === "skee") newGame();            // a fresh game every time the window opens
+  else game = null;
   try { localStorage.setItem("rc-window", name); } catch {}
 }
 document.querySelectorAll("nav button").forEach(tab => tab.onclick = () => showWindow(tab.dataset.win));
@@ -665,6 +737,7 @@ addEventListener("contextmenu", event => event.preventDefault());
 
 /* ======================== Speed ======================== */
 function showSpeed(percent, limit) {
+  showCarSpeed(percent);
   $("value").firstChild.textContent = percent ? percent + "%" : "--";
   $("faster").disabled = !percent || limit === "max";
   $("slower").disabled = !percent || limit === "min";
