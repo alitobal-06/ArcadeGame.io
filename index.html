@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#0e1116">
-<title>RC car</title>
+<title>RC car and games</title>
 <style>
 :root{color-scheme:dark;--bg:#0e1116;--surface:#171b22;--raised:#242b36;--line:#3a4352;--ink:#e8ecf2;--muted:#a3adbb;--accent:#4da3ff;--on:#3dd68c;--wait:#ffc24b;--bad:#ff7b7f}
 *{box-sizing:border-box;min-width:0;margin:0}
@@ -17,15 +17,25 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 svg{display:block;fill:currentColor}
 
 header{display:flex;align-items:center;gap:16px;flex:none}
-#connect{height:52px;padding:0 24px;border-radius:26px;background:var(--accent);color:var(--bg);font-weight:700;white-space:nowrap;flex:none;touch-action:manipulation}
-[data-state=connecting] #connect,[data-state=connected] #connect{background:var(--raised);color:var(--ink)}
-#status{flex:1;font-size:15px;line-height:20px;color:var(--muted);-webkit-user-select:text;user-select:text;display:flex;gap:10px;align-items:baseline}
-#status::before{content:"";width:10px;height:10px;border-radius:50%;background:#7c8796;flex:none}
+#connect,.gconnect{height:52px;padding:0 24px;border-radius:26px;background:var(--accent);color:var(--bg);font-weight:700;white-space:nowrap;flex:none;touch-action:manipulation}
+[data-state=connecting] #connect,[data-state=connected] #connect,[data-board=wait] .gconnect,[data-board=on] .gconnect{background:var(--raised);color:var(--ink)}
+#status,.gstatus{flex:1;font-size:15px;line-height:20px;color:var(--muted);-webkit-user-select:text;user-select:text;display:flex;gap:10px;align-items:baseline}
+#status::before,.gstatus::before{content:"";width:10px;height:10px;border-radius:50%;background:#7c8796;flex:none}
 [data-state=connecting] #status::before{background:var(--wait)}
 [data-state=connected] #status::before{background:var(--on)}
+[data-board=wait] .gstatus::before{background:var(--wait)}
+[data-board=on] .gstatus::before{background:var(--on)}
 [data-problem] #status{color:var(--ink)}
 [data-problem] #status::before{background:var(--bad)}
 #all{height:44px;padding:0 4px;color:var(--accent);font-size:15px;font-weight:600;text-decoration:underline;text-underline-offset:3px;touch-action:manipulation;white-space:nowrap}
+
+nav{display:flex;gap:4px;flex:none;align-self:center;padding:4px;border-radius:26px;background:var(--surface)}
+nav button{position:relative;height:44px;padding:0 20px;border-radius:22px;color:var(--muted);font-weight:600;touch-action:manipulation;white-space:nowrap}
+nav button[aria-selected=true]{background:var(--raised);color:var(--ink)}
+nav button i{position:absolute;top:8px;right:8px;width:9px;height:9px;border-radius:50%;background:var(--hit,#ffa928);opacity:0}
+nav button.news i{opacity:1;animation:ping 1s infinite}
+@keyframes ping{50%{transform:scale(1.6);opacity:.4}}
+.win{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px}
 
 main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;transition:opacity .2s}
 body:not([data-state=connected]) main{opacity:.4}
@@ -49,17 +59,53 @@ body:not([data-state=connected]) main{opacity:.4}
 #value{text-align:center;font-size:34px;line-height:44px;font-weight:800;font-variant-numeric:tabular-nums}
 #value small{font-size:15px;font-weight:500;color:var(--muted);margin-left:6px}
 
+/* Skee-ball window */
+.arena{flex:1;min-height:0;position:relative;overflow:hidden;border-radius:28px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2vmin;padding:16px;
+  background:radial-gradient(ellipse at 50% 35%,#1f2a44 0,#121827 55%,var(--bg) 100%)}
+.arena::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(circle at 50% 45%,var(--hit,#ffa928),transparent 65%)}
+.arena.flash::after{animation:flash .7s ease-out}
+@keyframes flash{from{opacity:.55}to{opacity:0}}
+.label{font-size:15px;font-weight:700;letter-spacing:.02em;color:var(--muted)}
+#skState{font-size:clamp(17px,3.2vmin,26px);font-weight:700;min-height:1.3em;text-align:center}
+#skScore{font-size:clamp(90px,30vmin,260px);line-height:.95;font-weight:900;font-variant-numeric:tabular-nums;
+  background:linear-gradient(180deg,#fff 15%,#ffd36b 55%,#ff8a3d);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 6px 24px rgba(255,170,60,.35))}
+#skScore.bump{animation:bump .45s cubic-bezier(.2,1.6,.4,1)}
+@keyframes bump{30%{transform:scale(1.18)}}
+#skBar{width:min(520px,80%);height:12px;border-radius:6px;background:var(--raised);overflow:hidden}
+#skBar i{display:block;height:100%;width:0;border-radius:6px;background:linear-gradient(90deg,#3dd68c,#4da3ff);transition:width .9s linear}
+#skBar.warn i{background:#ff5c64;animation:warn .5s infinite alternate}
+@keyframes warn{to{opacity:.4}}
+#skBest{font-size:16px;font-weight:600;color:var(--muted);min-height:1.4em}
+#skBest.new{color:#ffd36b}
+.pop{position:absolute;z-index:2;left:50%;top:24%;font-size:clamp(38px,10vmin,90px);font-weight:900;color:var(--hit);pointer-events:none;text-shadow:0 0 24px var(--hit);transform:translate(-50%,-50%)}
+.spark{position:absolute;left:50%;top:45%;width:12px;height:12px;border-radius:50%;background:var(--hit);pointer-events:none}
+
+/* Air hockey window */
+.rink{flex:1;min-height:0;border-radius:28px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;padding:16px;
+  background:linear-gradient(90deg,rgba(77,163,255,.16),transparent 40%,transparent 60%,rgba(255,92,200,.16)),#121827}
+.player{display:grid;justify-items:center;gap:6px}
+.player b{font-size:clamp(90px,32vmin,280px);line-height:1;font-weight:900;font-variant-numeric:tabular-nums}
+#h1{color:#7cc0ff}#h2{color:#ff8ad8}
+.player b.bump{animation:bump .5s cubic-bezier(.2,1.6,.4,1)}
+.rink>span{font-size:clamp(50px,14vmin,120px);font-weight:900;color:var(--line)}
+
 @media (orientation:portrait){
   header{flex-wrap:wrap;gap:10px 16px}
-  #status{flex:1 0 100%;min-height:60px}
-  #connect{flex:1}
+  #status,.gstatus{flex:1 0 100%;min-height:60px}
+  #connect,.gconnect{flex:1}
   main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(160px,2fr) minmax(0,3fr);gap:16px}
   #speed{order:-1}
 }
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
-<body data-state="off">
+<body data-state="off" data-board="off">
+<nav role="tablist" aria-label="Windows">
+  <button role="tab" id="tab-car" data-win="car" aria-selected="true">Car</button>
+  <button role="tab" id="tab-skee" data-win="skee" aria-selected="false">Skee-ball<i></i></button>
+  <button role="tab" id="tab-hockey" data-win="hockey" aria-selected="false">Air hockey<i></i></button>
+</nav>
+<section class="win" id="car" role="tabpanel" aria-labelledby="tab-car">
 <header>
   <button id="connect">Connect to car</button>
   <div id="status" role="status"><span></span></div>
@@ -78,6 +124,33 @@ body:not([data-state=connected]) main{opacity:.4}
     <button id="slower" disabled>Slow down</button>
   </div>
 </main>
+</section>
+
+<section class="win" id="skee" role="tabpanel" aria-labelledby="tab-skee" hidden>
+  <header>
+    <button class="gconnect">Connect game board</button>
+    <div class="gstatus" role="status"></div>
+  </header>
+  <div class="arena" id="skArena">
+    <div class="label">Skee-ball score</div>
+    <div id="skScore" aria-live="polite">0</div>
+    <div id="skState">Waiting for the game board</div>
+    <div id="skBar" hidden><i></i></div>
+    <div id="skBest"></div>
+  </div>
+</section>
+
+<section class="win" id="hockey" role="tabpanel" aria-labelledby="tab-hockey" hidden>
+  <header>
+    <button class="gconnect">Connect game board</button>
+    <div class="gstatus" role="status"></div>
+  </header>
+  <div class="rink" aria-live="polite">
+    <div class="player"><div class="label">Player 1</div><b id="h1">0</b></div>
+    <span>:</span>
+    <div class="player"><div class="label">Player 2</div><b id="h2">0</b></div>
+  </div>
+</section>
 
 <script>
 "use strict";
@@ -129,7 +202,10 @@ async function choose(everyPort) {
     }
     return;
   }
-  if (port === booster?.port) await closeBooster();   // it was picked as the car this time
+  if (port === booster?.port || port === boosterPick) {   // it was picked as the car this time
+    boosterPick = null;
+    await closeBooster();
+  }
   connect(port);
 }
 
@@ -234,7 +310,6 @@ function end(me, problem = "") {
   me.closed = true;
   if (link === me) {
     link = null;
-    closeBooster();
     setState("off");
     status(problem || "Not connected.", !!problem);
   }
@@ -257,90 +332,160 @@ $("connect").onclick = async () => {
 };
 $("all").onclick = () => choose(true);
 
-/* ======================== External boost ========================
-   A second HC-05 that sends a letter when the car should speed up. It runs in the background and
-   is kept apart from the car link: if it is missing or fails, driving goes on as normal. Chrome
-   only allows a module the user has picked once, by tapping the status text. After that it is
-   found automatically. */
-let booster = null;            // { port, ready, closed, reader }
+/* ======================== Game board ========================
+   The arcade board's HC-05 (skee-ball, air hockey, memory). It sends:
+     A                                     one speed boost for the car
+     #S,state,score,points,left,total,best skee-ball: after every ball and once a second
+     #H,state,p1,p2                        air hockey: after every change and every 2 s
+   It is kept apart from the car link: if it is missing or fails, driving goes on.
+   Chrome only allows a module the user has picked once. After that it is
+   found again automatically. */
+let booster = null;            // { port, ready, closed, reader, since }
 let boosterPick = null;        // picked since the page was opened
 let boosterEveryPort = false;
+let boosterError = "";         // why the last attempt failed
+let boardOff = false;          // the user disconnected it: do not reconnect by itself
+let lastScoreAt = 0;           // when the last score line arrived
 
 function carStatus() {
   if (!link?.answered) return;
-  status(booster?.ready ? "Connected to the car and the booster."
-    : boosterPick || booster ? "Connected to the car. Looking for the booster."
-    : "Connected to the car. Tap here to add the booster.");
+  status(booster?.ready ? "Connected to the car and the game board."
+    : booster ? "Connected to the car. Connecting to the game board."
+    : boosterError ? "Connected to the car. The game board did not connect: " + boosterError + " Tap here to choose it again."
+    : boosterPick && !boardOff ? "Connected to the car. Looking for the game board."
+    : "Connected to the car. Tap here to add the game board.");
 }
 
-$("status").onclick = async () => {
-  if (!link?.answered || booster?.ready) return;
+function boardStatus(carToo = true) {
+  const quiet = booster?.ready && performance.now() - Math.max(lastScoreAt, booster.since) > 5000;
+  const text = booster?.ready ? (quiet && !lastScoreAt
+      ? "Connected, but no scores arrive. Load the new program onto the game board."
+      : "Connected to the game board.")
+    : booster ? "Connecting to the game board. This can take a few seconds."
+    : boosterError ? "Not connected: " + boosterError
+    : "Not connected. Pair the game board's HC-05 with this device, then press Connect.";
+  document.querySelectorAll(".gstatus").forEach(el => el.textContent = text);
+  document.querySelectorAll(".gconnect").forEach(el =>
+    el.textContent = booster?.ready ? "Disconnect" : booster ? "Cancel" : "Connect game board");
+  document.body.dataset.board = booster?.ready ? "on" : booster ? "wait" : "off";
+  if (carToo) carStatus();
+}
+setInterval(() => boardStatus(false), 1000);
+
+/** Chrome's errors, in words that say what to do. */
+function boardProblem(error) {
+  if (/Failed to open/i.test(error)) return "Windows refused to open it. Close any other tab, app or phone that is using the game board's module, then try again.";
+  return error.replace(/^Failed to execute 'open' on 'SerialPort': /, "");
+}
+
+async function chooseBoard() {
+  const blocked = whyBlocked();
+  if (blocked) { boosterError = blocked; return boardStatus(); }
+  if (booster && !booster.ready) {           // an attempt that hangs must not block a new one
+    booster.closed = true;
+    booster = null;
+  }
   let port;
   try {
     port = await pickPort(boosterEveryPort);
   } catch {
     boosterEveryPort = !/Android/.test(navigator.userAgent);   // not in the list: show every port next time
-    return;
+    boosterError = "no module chosen. If it was not in the list, pair it first" +
+      (boosterEveryPort ? "; the next try also shows COM ports." : ".");
+    return boardStatus();
   }
-  if (port === link?.port) return status("That is the car's own module. Tap here and choose the other one.", true);
+  if (port === link?.port) {
+    boosterError = "that is the car's module. Choose the other one.";
+    return boardStatus();
+  }
   boosterPick = port;
-  carStatus();
+  boosterError = "";
+  boardOff = false;
   await closeBooster();
-  findBooster();
-};
+  openBooster(port);
+}
+
+$("status").onclick = () => { if (link?.answered && !booster?.ready) chooseBoard(); };
+document.querySelectorAll(".gconnect").forEach(button => button.onclick = () => {
+  if (!booster) return chooseBoard();
+  boardOff = true;                           // stay disconnected until Connect is pressed
+  if (!booster.ready) { booster.closed = true; booster = null; boardStatus(); }
+  else closeBooster();
+});
 
 /** Tries the modules Chrome already allows. Waits while driving, so it never disturbs the car link. */
 async function findBooster() {
-  const car = link;
-  if (!car?.answered || booster || motion) return;
+  if (booster || boardOff || motion) return;
   let ports = boosterPick ? [boosterPick] : [];
-  if (!boosterPick) {
+  if (!boosterPick && link?.answered) {      // without the car we cannot tell the two modules apart
     try { ports = (await navigator.serial.getPorts()).filter(port => port.getInfo().bluetoothServiceClassId); } catch {}
   }
   for (const port of ports) {
-    if (link !== car || booster || motion) return;
-    if (port !== car.port && await openBooster(port, car)) return;
+    if (booster || boardOff || motion) return;
+    if (port !== link?.port && await openBooster(port)) return;
   }
 }
 setInterval(findBooster, 10000);
 
-async function openBooster(port, car) {
+async function openBooster(port) {
   const me = booster = { port, ready: false, closed: false };
+  console.log("Game board: opening", port.getInfo());
+  boardStatus();
+  let problem = "";
   try {
-    await port.open({ baudRate: 9600 });
-  } catch {
-    if (booster === me) booster = null;
-    carStatus();
-    return false;
+    const opening = port.open({ baudRate: 9600 });
+    const result = await Promise.race([opening.then(() => "open"), sleep(15000).then(() => "timeout")]);
+    if (result === "timeout") {
+      problem = "it did not answer within 15 seconds. Check that it is powered and not connected to another device.";
+      opening.then(() => port.close()).catch(() => {});   // close it if it opens later
+    }
+  } catch (error) {
+    problem = boardProblem(error.message || String(error));
   }
-  if (me.closed || link !== car) {
-    if (booster === me) booster = null;
-    port.close().catch(() => {});
+  if (problem || me.closed) {
+    if (!problem) port.close().catch(() => {});
+    console.log("Game board: not connected:", problem || "cancelled");
+    if (booster === me) { booster = null; boosterError = problem; }
+    boardStatus();
     return false;
   }
   me.reader = port.readable.getReader();
   me.ready = true;
-  carStatus();
+  me.since = performance.now();
+  boosterError = "";
+  console.log("Game board: connected");
+  boardStatus();
   readBooster(me);
   return true;
 }
 
 async function readBooster(me) {
   const decoder = new TextDecoder("latin1");
+  let line = null;                           // inside a "#..." score line
   try {
     for (;;) {
       const { value, done } = await me.reader.read();
       if (done) break;
       const text = decoder.decode(value);
-      console.log("Booster:", text);
-      // Every boost letter is one boost: the skee-ball sends one 'A' per ball,
-      // and two balls can score a few milliseconds apart
+      console.log("Game board:", JSON.stringify(text));
       for (const char of text) {
-        if (BOOST_LETTERS.test(char) && !me.closed) send(CMD.faster);
+        if (me.closed) break;
+        if (line !== null) {
+          if (char === "\n") { onBoardLine(line.trim()); line = null; }
+          else if ((line += char).length > 60) line = null;       // garbage: drop it
+        } else if (char === "#") {
+          line = "";
+        } else if (BOOST_LETTERS.test(char)) {
+          send(CMD.faster);                  // every boost letter is one boost
+        }
       }
     }
   } catch {}
-  if (!me.closed) closeBooster();
+  console.log("Game board: connection ended");
+  if (!me.closed) {
+    boosterError = "the connection was lost. It reconnects by itself when the car is not moving.";
+    closeBooster();
+  }
 }
 
 async function closeBooster() {
@@ -349,11 +494,118 @@ async function closeBooster() {
   me.closed = true;
   if (!me.ready) return;       // still opening: openBooster closes it
   booster = null;
-  carStatus();
+  boardStatus();
   await Promise.race([sleep(500), Promise.resolve(me.reader.cancel()).catch(() => {})]);
   try { me.reader.releaseLock(); } catch {}
   await me.port.close().catch(() => {});
 }
+
+function onBoardLine(text) {
+  const f = text.split(",");
+  const n = f.slice(2).map(Number);
+  if (n.some(x => !Number.isFinite(x) || x < 0)) return;
+  if (f[0] === "S" && n.length >= 5) showSkee(f[1], n[0], n[1], n[2], n[3], n[4]);
+  else if (f[0] === "H" && n.length >= 2) showHockey(n[0], n[1]);
+  else return;
+  lastScoreAt = performance.now();
+}
+
+/* ======================== Skee-ball window ======================== */
+const HOLE_COLOURS = { 10: "#4da3ff", 20: "#3dd68c", 50: "#ffa928", 100: "#ff5cc8" };
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+let skShown = 0, skFrame = 0;
+
+function showSkee(state, score, points, left, total, best) {
+  if (points > 0) celebrate(points);
+  countTo(score);
+  const over = state === "O";
+  $("skState").textContent = state === "I" ? "Turn START on to play"
+    : state === "C" ? "Get ready... 3, 2, 1, GO!"
+    : state === "P" ? left + (left === 1 ? " second" : " seconds") + " left"
+    : "Game over! Final score";
+  const bar = $("skBar");
+  bar.hidden = !(state === "P" || state === "C");
+  bar.firstChild.style.width = (state === "C" ? 100 : total ? left / total * 100 : 0) + "%";
+  bar.classList.toggle("warn", state === "P" && left <= 10);
+  const record = over && score > 0 && score >= best;
+  $("skBest").textContent = record ? "New best score!" : best ? "Best " + best : "";
+  $("skBest").classList.toggle("new", record);
+}
+
+function countTo(score) {
+  cancelAnimationFrame(skFrame);
+  if (score <= skShown || calm.matches || document.hidden) {   // new game, or nothing to animate
+    skShown = score;
+    $("skScore").textContent = score;
+    return;
+  }
+  const start = skShown, t0 = performance.now();
+  const tick = now => {
+    const k = Math.min(1, (now - t0) / 450);
+    skShown = Math.round(start + (score - start) * (1 - (1 - k) ** 3));
+    $("skScore").textContent = skShown;
+    if (k < 1) skFrame = requestAnimationFrame(tick);
+  };
+  skFrame = requestAnimationFrame(tick);
+}
+
+function celebrate(points) {
+  const colour = HOLE_COLOURS[points] || "#4da3ff";
+  const arena = $("skArena");
+  arena.style.setProperty("--hit", colour);
+  if (current !== "skee") {                  // a dot on the tab while you look elsewhere
+    $("tab-skee").style.setProperty("--hit", colour);
+    $("tab-skee").classList.add("news");
+  }
+  if (calm.matches) return;
+  arena.classList.remove("flash"); void arena.offsetWidth; arena.classList.add("flash");
+  $("skScore").classList.remove("bump"); void arena.offsetWidth; $("skScore").classList.add("bump");
+  const pop = document.createElement("div");
+  pop.className = "pop";
+  pop.textContent = "+" + points;
+  arena.append(pop);
+  pop.animate([{ transform: "translate(-50%,-50%) scale(.6)", opacity: 0 },
+               { transform: "translate(-50%,-120%) scale(1.15)", opacity: 1, offset: .25 },
+               { transform: "translate(-50%,-260%) scale(1)", opacity: 0 }], 1100).finished.then(() => pop.remove());
+  const sparks = points >= 100 ? 22 : points >= 50 ? 16 : 10;
+  for (let i = 0; i < sparks; i++) {
+    const spark = document.createElement("i");
+    spark.className = "spark";
+    arena.append(spark);
+    const angle = i / sparks * 2 * Math.PI + Math.random() * .4, far = 90 + Math.random() * 140;
+    spark.animate([{ transform: "translate(-50%,-50%) scale(1)", opacity: 1 },
+                   { transform: `translate(calc(-50% + ${Math.cos(angle) * far}px), calc(-50% + ${Math.sin(angle) * far}px)) scale(.2)`, opacity: 0 }],
+                  { duration: 700 + Math.random() * 300, easing: "cubic-bezier(.1,.8,.3,1)" }).finished.then(() => spark.remove());
+  }
+}
+
+/* ======================== Air hockey window ======================== */
+let hockey = null;
+function showHockey(p1, p2) {
+  for (const [id, value, old] of [["h1", p1, hockey?.[0]], ["h2", p2, hockey?.[1]]]) {
+    $(id).textContent = value;
+    if (old !== undefined && value > old && !calm.matches) {
+      $(id).classList.remove("bump"); void $(id).offsetWidth; $(id).classList.add("bump");
+      if (current !== "hockey") $("tab-hockey").classList.add("news");
+    }
+  }
+  hockey = [p1, p2];
+}
+
+/* ======================== Windows ======================== */
+let current = "car";
+function showWindow(name) {
+  current = name;
+  for (const tab of document.querySelectorAll("nav button")) {
+    const on = tab.dataset.win === name;
+    tab.setAttribute("aria-selected", on);
+    $(tab.dataset.win).hidden = !on;
+    if (on) tab.classList.remove("news");
+  }
+  if (name !== "car") letGo();               // never keep driving out of sight
+  try { localStorage.setItem("rc-window", name); } catch {}
+}
+document.querySelectorAll("nav button").forEach(tab => tab.onclick = () => showWindow(tab.dataset.win));
 
 /* ======================== Driving ========================
    The car moves as long as an arrow is held. With two fingers the newest one counts, and letting
@@ -399,7 +651,7 @@ for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
 
 const keys = { ArrowUp: "forward", ArrowDown: "backward", ArrowLeft: "left", ArrowRight: "right" };
 addEventListener("keydown", event => {
-  if (!keys[event.key]) return;
+  if (!keys[event.key] || current !== "car") return;
   event.preventDefault();
   if (!event.repeat) { held.set(event.key, keys[event.key]); update(); }
 });
@@ -435,6 +687,8 @@ async function keepAwake() {
 }
 
 status(whyBlocked() || "Not connected. Pair the HC-05 with this device first.", !!whyBlocked());
+boardStatus(false);
+try { const saved = localStorage.getItem("rc-window"); if (saved && $(saved)?.classList.contains("win")) showWindow(saved); } catch {}
 }
 </script>
 </body>
