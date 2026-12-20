@@ -106,6 +106,11 @@ body:not([data-state=connected]) main{opacity:.4}
 .goalbox.goal #gWord{color:#fff;text-shadow:0 0 40px #3dd68c,0 0 12px #3dd68c;animation:goalword 2.5s cubic-bezier(.2,1.6,.4,1)}
 @keyframes goalword{0%{transform:scale(.3)}15%{transform:scale(1.15)}25%,70%{transform:scale(1)}}
 #gCount{font-size:clamp(18px,3.4vmin,28px);font-weight:700;color:var(--muted);min-height:1.3em}
+#gWord.timeout{font-size:clamp(44px,min(26vmin,100vh - 300px,16vw),240px);color:#ffb347;text-shadow:0 0 30px rgba(255,170,60,.45)}
+.goalbox.timeout{background:radial-gradient(ellipse at 50% 40%,#3a2a12 0,#1d1a17 60%,var(--bg) 100%)}
+#gWait{font-size:clamp(20px,4vmin,34px);font-weight:800;color:#ffb347;min-height:1.3em;text-align:center}
+#gBar{width:min(520px,80%);height:14px;border-radius:7px;background:var(--raised);overflow:hidden}
+#gBar i{display:block;height:100%;width:0;border-radius:7px;background:#ffb347;transition:width .25s linear}
 
 @media (orientation:portrait){
   header{flex-wrap:wrap;gap:10px 16px}
@@ -179,7 +184,9 @@ body:not([data-state=connected]) main{opacity:.4}
     <div class="gstatus" role="status"></div>
   </header>
   <div class="goalbox" id="gBox">
-    <div id="gWord" class="small" role="status" aria-live="assertive">Waiting for the game board</div>
+    <div id="gWord" class="small" role="status" aria-live="assertive">Connect the game board to play</div>
+    <div id="gWait" aria-live="polite"></div>
+    <div id="gBar" hidden><i></i></div>
     <div id="gCount"></div>
   </div>
 </section>
@@ -308,7 +315,6 @@ function onLine(me, text) {
     me.answered = true;
     carStatus();
     showSpeed(speed[1], speed[2]);
-    if (first) findBooster();
   } else if (/Unknown command/.test(text)) {
     me.answered = true;
     status("Connected, but the car has an older program. Load Car_for_website.c onto it.", true);
@@ -369,16 +375,19 @@ $("all").onclick = () => choose(true);
      A                                     one speed boost for the car
      #S,state,score,points,left,total,best skee-ball: after every ball and once a second
      #H,state,p1,p2                        air hockey: after every change and every 2 s
-     #G,state,goals                        goalkeeper: after every goal and every 2 s
-                                           (state L = measuring the empty goal, P = playing)
+     #G,state,goals[,left]                 goalkeeper: after every goal and every 2 s
+                                           (state P = playing, W = timeout after a goal:
+                                           no goal counts; left = seconds of it left, sent
+                                           every second)
    It is kept apart from the car link: if it is missing or fails, driving goes on.
-   Chrome only allows a module the user has picked once. After that it is
-   found again automatically. */
+   The page never tries to reach the game board by itself: on Windows, every
+   attempt to reach a Bluetooth module that is off or out of range ties up the
+   radio for several seconds and cuts the car off. It only connects when
+   Connect game board is pressed, and if the link is lost it stays off. */
 let booster = null;            // { port, ready, closed, reader, since }
 let boosterPick = null;        // picked since the page was opened
 let boosterEveryPort = false;
 let boosterError = "";         // why the last attempt failed
-let boardOff = false;          // the user disconnected it: do not reconnect by itself
 let lastScoreAt = 0;           // when the last score line arrived
 
 function carStatus() {
@@ -386,7 +395,6 @@ function carStatus() {
   status(booster?.ready ? "Connected to the car and the game board."
     : booster ? "Connected to the car. Connecting to the game board."
     : boosterError ? "Connected to the car. The game board did not connect: " + boosterError + " Tap here to choose it again."
-    : boosterPick && !boardOff ? "Connected to the car. Looking for the game board."
     : "Connected to the car. Tap here to add the game board.");
 }
 
@@ -395,9 +403,9 @@ function boardStatus(carToo = true) {
   const text = booster?.ready ? (quiet && !lastScoreAt
       ? "Connected, but no scores arrive. Load the new program onto the game board."
       : "Connected to the game board.")
-    : booster ? "Connecting to the game board. This can take a few seconds."
+    : booster ? "Connecting to the game board. This can take a few seconds, and the car may pause meanwhile."
     : boosterError ? "Not connected: " + boosterError
-    : "Not connected. Pair the game board's HC-05 with this device, then press Connect.";
+    : "Not connected. Press Connect game board to connect it.";
   document.querySelectorAll(".gstatus").forEach(el => el.textContent = text);
   document.querySelectorAll(".gconnect").forEach(el =>
     el.textContent = booster?.ready ? "Disconnect" : booster ? "Cancel" : "Connect game board");
@@ -434,7 +442,6 @@ async function chooseBoard() {
   }
   boosterPick = port;
   boosterError = "";
-  boardOff = false;
   await closeBooster();
   openBooster(port);
 }
@@ -442,24 +449,9 @@ async function chooseBoard() {
 $("status").onclick = () => { if (link?.answered && !booster?.ready) chooseBoard(); };
 document.querySelectorAll(".gconnect").forEach(button => button.onclick = () => {
   if (!booster) return chooseBoard();
-  boardOff = true;                           // stay disconnected until Connect is pressed
   if (!booster.ready) { booster.closed = true; booster = null; boardStatus(); }
   else closeBooster();
 });
-
-/** Tries the modules Chrome already allows. Waits while driving, so it never disturbs the car link. */
-async function findBooster() {
-  if (booster || boardOff || motion) return;
-  let ports = boosterPick ? [boosterPick] : [];
-  if (!boosterPick && link?.answered) {      // without the car we cannot tell the two modules apart
-    try { ports = (await navigator.serial.getPorts()).filter(port => port.getInfo().bluetoothServiceClassId); } catch {}
-  }
-  for (const port of ports) {
-    if (booster || boardOff || motion) return;
-    if (port !== link?.port && await openBooster(port)) return;
-  }
-}
-setInterval(findBooster, 10000);
 
 async function openBooster(port) {
   const me = booster = { port, ready: false, closed: false };
@@ -517,7 +509,7 @@ async function readBooster(me) {
   } catch {}
   console.log("Game board: connection ended");
   if (!me.closed) {
-    boosterError = "the connection was lost. It reconnects by itself when the car is not moving.";
+    boosterError = "the connection was lost. Press Connect game board to connect it again.";
     closeBooster();
   }
 }
@@ -540,7 +532,7 @@ function onBoardLine(text) {
   if (n.some(x => !Number.isFinite(x) || x < 0)) return;
   if (f[0] === "S" && n.length >= 5) showSkee(f[1], n[0], n[1], n[2], n[3], n[4]);
   else if (f[0] === "H" && n.length >= 2) showHockey(n[0], n[1]);
-  else if (f[0] === "G" && n.length >= 1) showGoal(f[1], n[0]);
+  else if (f[0] === "G" && n.length >= 1) showGoal(f[1], n[0], n[1]);
   else return;
   lastScoreAt = performance.now();
 }
@@ -691,31 +683,61 @@ function showHockey(p1, p2) {
 }
 
 /* ======================== Goal window ========================
-   Says GOAL! for a few seconds every time the board counts a goal. */
+   Says GOAL! for a few seconds every time the board counts a goal. After a
+   goal the board accepts no new goal for 8 s: the window shows TIMEOUT with
+   the seconds left and a bar that runs down, then "Shoot!" again. */
 const GOAL_SHOW_MS = 2500;
-let goals = null, goalTimer = 0;
-function showGoal(state, count) {
-  const word = $("gWord"), box = $("gBox");
+const GOAL_TIMEOUT_S = 8;      // used only if the board does not send the seconds left
+let goals = null, goalState = "", goalShowUntil = 0, waitUntil = 0, waitTotal = GOAL_TIMEOUT_S * 1000;
+function showGoal(state, count, left) {
+  const now = performance.now();
   const scored = goals !== null && count > goals;
   goals = count;
-  $("gCount").textContent = state === "P" ? "Goals: " + count : "";
+  goalState = state;
+  if (state === "W") {
+    if (Number.isFinite(left)) {             // the board says how many seconds are left (rounded up)
+      const end = now + left * 1000;
+      if (!(waitUntil > end - 1000 && waitUntil <= end)) waitUntil = end - 500;
+    } else if (scored || !waitUntil) {
+      waitUntil = now + GOAL_TIMEOUT_S * 1000;
+    }
+    if (scored) waitTotal = Math.max(1000, waitUntil - now);
+  } else {
+    waitUntil = 0;
+  }
   if (scored) {
-    clearTimeout(goalTimer);
-    word.className = "";
-    word.textContent = "GOAL!";
+    goalShowUntil = now + GOAL_SHOW_MS;
+    const box = $("gBox");
     box.classList.remove("goal"); void box.offsetWidth; box.classList.add("goal");
     if (current !== "goal") $("tab-goal").classList.add("news");
     try { navigator.vibrate?.([60, 40, 60]); } catch {}
-    goalTimer = setTimeout(() => { box.classList.remove("goal"); goalIdle(state); }, GOAL_SHOW_MS);
-  } else if (!box.classList.contains("goal")) {
-    goalIdle(state);
   }
+  renderGoal();
 }
-function goalIdle(state) {
-  const word = $("gWord");
-  word.className = "small";
-  word.textContent = state === "L" ? "Getting ready… keep the goal empty" : "Shoot!";
+function renderGoal() {
+  const now = performance.now(), word = $("gWord"), box = $("gBox");
+  const celebrating = now < goalShowUntil;
+  const waitMs = waitUntil ? Math.max(0, waitUntil - now) : 0;
+  const waitLeft = Math.ceil(waitMs / 1000);
+  if (!celebrating) box.classList.remove("goal");
+  let text, look = "small";
+  if (celebrating) { text = "GOAL!"; look = ""; }
+  else if (goalState === "L") text = "Getting ready… keep the goal empty";
+  else if (waitLeft > 0) { text = "TIMEOUT"; look = "timeout"; }
+  else if (goals !== null) text = "Shoot!";
+  else if (booster?.ready) text = performance.now() - booster.since > 5000
+    ? "No goalkeeper data. Load the latest Games_board.c onto the game board."
+    : "Waiting for the game board";
+  else text = "Connect the game board to play";
+  if (word.textContent !== text) word.textContent = text;
+  if (word.className !== look) word.className = look;
+  box.classList.toggle("timeout", !celebrating && waitLeft > 0);
+  $("gWait").textContent = waitLeft > 0 ? "Next shot in " + waitLeft + (waitLeft === 1 ? " second" : " seconds") : "";
+  $("gBar").hidden = !(waitLeft > 0);
+  $("gBar").firstChild.style.width = Math.min(100, waitMs / waitTotal * 100) + "%";
+  $("gCount").textContent = goals === null || goalState === "L" ? "" : "Goals: " + goals;
 }
+setInterval(renderGoal, 250);
 
 /* ======================== Windows ======================== */
 let current = "car";
